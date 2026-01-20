@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Black Color Detector</title>
+    <style>
+        body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; background: #f0f0f0; }
+        .container { position: relative; margin-top: 20px; border: 5px solid #333; border-radius: 8px; overflow: hidden; }
+        canvas { position: absolute; top: 0; left: 0; }
+        video { display: block; }
+        .status { margin-top: 10px; font-weight: bold; color: #555; }
+    </style>
+</head>
+<body>
+
+    <h2>Real-time Black Color Detection</h2>
+    <div class="status" id="status">Loading OpenCV.js...</div>
+
+    <div class="container">
+        <video id="videoInput" width="640" height="480" autoplay muted></video>
+        <canvas id="canvasOutput" width="640" height="480"></canvas>
+    </div>
+
+    <script async src="https://docs.opencv.org/4.x/opencv.js" onload="onOpenCvReady();"></script>
+
+    <script>
+        const video = document.getElementById('videoInput');
+        const canvasOutput = document.getElementById('canvasOutput');
+        const status = document.getElementById('status');
+
+        function onOpenCvReady() {
+            status.innerHTML = "OpenCV.js is ready. Starting camera...";
+            startCamera();
+        }
+
+        function startCamera() {
+            navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+                .then(stream => {
+                    video.srcObject = stream;
+                    video.play();
+                    processVideo();
+                })
+                .catch(err => status.innerHTML = "Error accessing camera: " + err);
+        }
+
+        function processVideo() {
+            let src = new cv.Mat(video.height, video.width, cv.CV_8UC4);
+            let hsv = new cv.Mat(video.height, video.width, cv.CV_8UC3);
+            let mask = new cv.Mat(video.height, video.width, cv.CV_8UC1);
+            let cap = new cv.VideoCapture(video);
+
+            // Define the range for BLACK in HSV
+            // Black has a very low 'Value' (brightness)
+            let low = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [0, 0, 0, 0]);
+            let high = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [180, 255, 50, 255]);
+
+            const FPS = 30;
+            function processFrame() {
+                try {
+                    let begin = Date.now();
+                    cap.read(src);
+                    cv.cvtColor(src, hsv, cv.COLOR_RGBA2RGB);
+                    cv.cvtColor(hsv, hsv, cv.COLOR_RGB2HSV);
+                    
+                    // Filter for black pixels
+                    cv.inRange(hsv, low, high, mask);
+
+                    // Find contours of the detected black areas
+                    let contours = new cv.MatVector();
+                    let hierarchy = new cv.Mat();
+                    cv.findContours(mask, contours, hierarchy, cv.RETR_CCOMP, cv.CHAIN_APPROX_SIMPLE);
+
+                    // Clear the canvas for a fresh drawing
+                    const ctx = canvasOutput.getContext('2d');
+                    ctx.clearRect(0, 0, canvasOutput.width, canvasOutput.height);
+
+                    // Draw a rectangle around large black objects
+                    for (let i = 0; i < contours.size(); ++i) {
+                        let cnt = contours.get(i);
+                        let area = cv.contourArea(cnt);
+                        if (area > 1000) { // Only detect significant objects
+                            let rect = cv.boundingRect(cnt);
+                            ctx.strokeStyle = "red";
+                            ctx.lineWidth = 3;
+                            ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+                            ctx.fillStyle = "red";
+                            ctx.fillText("Black Object Detected", rect.x, rect.y - 5);
+                        }
+                        cnt.delete();
+                    }
+
+                    contours.delete();
+                    hierarchy.delete();
+
+                    let delay = 1000 / FPS - (Date.now() - begin);
+                    setTimeout(processFrame, delay);
+                } catch (err) {
+                    console.error(err);
+                }
+            }
+            
+            status.innerHTML = "System Running: Detecting Black Objects";
+            setTimeout(processFrame, 0);
+        }
+    </script>
+</body>
+</html>
